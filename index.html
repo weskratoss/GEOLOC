@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Raccolta Dati Geolocalizzazione - Stazioni</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --primary:#0b5394; --primary-dark:#073763; --bg:#f4f6f8; --card:#ffffff;
+    --border:#d7dde3; --text:#1b2733; --muted:#6b7a89; --accent:#e8710a;
+  }
+  *{box-sizing:border-box;}
+  body{
+    font-family:'Segoe UI',Roboto,Arial,sans-serif; margin:0; background:var(--bg); color:var(--text);
+  }
+  header{
+    background:linear-gradient(135deg,var(--primary-dark),var(--primary));
+    color:#fff; padding:18px 24px; box-shadow:0 2px 8px rgba(0,0,0,.15);
+  }
+  header h1{margin:0; font-size:20px;}
+  header p{margin:4px 0 0; font-size:13px; opacity:.85;}
+  .container{max-width:1300px; margin:20px auto; padding:0 16px 60px;}
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px;
+    background:var(--card); padding:14px; border-radius:10px; border:1px solid var(--border);
+  }
+  .toolbar label{font-size:13px; color:var(--muted); margin-right:4px;}
+  select, input, button, textarea{
+    font-size:14px; padding:8px 10px; border-radius:6px; border:1px solid var(--border);
+    outline:none; background:#fff;
+  }
+  select:focus, input:focus, textarea:focus{border-color:var(--primary);}
+  button{
+    background:var(--primary); color:#fff; border:none; cursor:pointer; font-weight:600;
+    transition:.15s;
+  }
+  button:hover{background:var(--primary-dark);}
+  button.secondary{background:#fff; color:var(--primary); border:1px solid var(--primary);}
+  button.secondary:hover{background:#eef4fa;}
+  button.danger{background:#c0392b;}
+  button.danger:hover{background:#962d22;}
+  button.accent{background:var(--accent);}
+  button.accent:hover{background:#c65f08;}
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  @media(max-width:900px){.grid{grid-template-columns:1fr;}}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px;}
+  .card h2{margin-top:0; font-size:16px; color:var(--primary-dark); border-bottom:1px solid var(--border); padding-bottom:8px;}
+  .form-row{display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px;}
+  .form-row > div{flex:1; min-width:150px; display:flex; flex-direction:column;}
+  .form-row label{font-size:12px; color:var(--muted); margin-bottom:4px; font-weight:600;}
+  #map{height:260px; border-radius:8px; margin-top:8px; border:1px solid var(--border);}
+  .coord-display{font-size:13px; margin-top:6px; color:var(--muted);}
+  table{width:100%; border-collapse:collapse; font-size:13px; margin-top:10px;}
+  th, td{border:1px solid var(--border); padding:6px 8px; text-align:left;}
+  th{background:#eef2f6; font-weight:600; position:sticky; top:0;}
+  tr:nth-child(even){background:#fafbfc;}
+  .table-wrap{max-height:420px; overflow:auto; border-radius:8px; border:1px solid var(--border);}
+  .actions-cell{display:flex; gap:6px;}
+  .actions-cell button{padding:4px 8px; font-size:12px;}
+  .badge{display:inline-block; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:600; color:#fff;}
+  .badge.EDIFICIO{background:#0b5394;}
+  .badge.QUADRO{background:#e8710a;}
+  .badge.PDR{background:#6aa84f;}
+  .badge.POD{background:#a64d79;}
+  .badge.CT{background:#674ea7;}
+  .empty-msg{color:var(--muted); font-size:13px; padding:12px; text-align:center;}
+  .stazioni-list{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;}
+  .stazione-chip{
+    padding:6px 12px; border-radius:20px; background:#fff; border:1px solid var(--border);
+    cursor:pointer; font-size:13px; display:flex; align-items:center; gap:6px;
+  }
+  .stazione-chip.active{background:var(--primary); color:#fff; border-color:var(--primary);}
+  .stazione-chip .count{background:rgba(0,0,0,.15); border-radius:10px; padding:0 6px; font-size:11px;}
+  .footer-note{font-size:12px; color:var(--muted); margin-top:30px; text-align:center;}
+  .helper{font-size:11px; color:var(--muted); margin-top:2px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>Raccolta Dati Integrativi Geolocalizzazione</h1>
+  <p>Applicazione per la raccolta strutturata di Elementi, Coordinate e Ubicazioni per Stazione ferroviaria</p>
+</header>
+
+<div class="container">
+
+  <div class="toolbar">
+    <div>
+      <label>Nuova stazione</label><br/>
+      <input id="newStazioneName" type="text" placeholder="es. VALLE AURELIA" style="width:220px;">
+    </div>
+    <button id="addStazioneBtn">+ Aggiungi stazione</button>
+    <div style="flex:1"></div>
+    <button class="secondary" id="exportBtn">Esporta Excel (.xlsx)</button>
+    <button class="secondary" id="exportCsvBtn">Esporta CSV</button>
+    <button class="accent" id="importBtn">Importa Excel</button>
+    <input type="file" id="importFile" accept=".xlsx,.xls" style="display:none;">
+    <button class="danger" id="clearAllBtn">Svuota tutto</button>
+  </div>
+
+  <div id="stazioniList" class="stazioni-list"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Nuovo elemento</h2>
+      <form id="elementoForm">
+        <div class="form-row">
+          <div>
+            <label>Elemento *</label>
+            <select id="fElemento" required>
+              <option value="">-- seleziona --</option>
+              <option value="EDIFICIO">EDIFICIO</option>
+              <option value="QUADRO">QUADRO</option>
+              <option value="PDR">PDR</option>
+              <option value="POD">POD</option>
+              <option value="CT">CT</option>
+            </select>
+          </div>
+          <div>
+            <label>Denominazione elemento *</label>
+            <input id="fDenominazione" type="text" placeholder="es. QGBT, Fabbricato Viaggiatori..." required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div style="flex:2">
+            <label>Coordinate (lat, lon)</label>
+            <input id="fCoordinate" type="text" placeholder="es. 41.911378, 12.568970">
+            <div class="helper">Se EDIFICIO: coordinate porta ingresso. Se PDR/POD/QUADRO interni: coordinate stanza.</div>
+          </div>
+          <div>
+            <label>Località *</label>
+            <input id="fLocalita" list="localitaOptions" placeholder="es. FV, ESTERNO, FA_01" required>
+            <datalist id="localitaOptions">
+              <option value="ESTERNO"></option>
+              <option value="FV"></option>
+            </datalist>
+          </div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label>Piano</label>
+            <select id="fPiano">
+              <option value="">--</option>
+              <option value="NON APPLICABILE">NON APPLICABILE</option>
+              <option value="P-1">P-1</option>
+              <option value="PT">PT (Piano del ferro)</option>
+              <option value="P1">P1</option>
+              <option value="P2">P2</option>
+              <option value="P3">P3</option>
+            </select>
+          </div>
+          <div>
+            <label>Stanza piano</label>
+            <input id="fStanza" type="text" placeholder="es. sottoscala, ufficio direttore">
+          </div>
+        </div>
+        <div class="form-row">
+          <div style="flex:1 1 100%">
+            <label>Note</label>
+            <textarea id="fNote" rows="2" placeholder="Note aggiuntive..."></textarea>
+          </div>
+        </div>
+        <div id="map"></div>
+        <div class="coord-display" id="coordDisplay">Clicca sulla mappa per impostare le coordinate, oppure inseriscile manualmente sopra.</div>
+        <div style="margin-top:14px; display:flex; gap:10px;">
+          <button type="submit" id="submitBtn">Aggiungi elemento</button>
+          <button type="button" class="secondary" id="resetFormBtn">Pulisci form</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Dettaglio località (opzionale)</h2>
+      <p class="helper">Elenco di riferimento per Elemento / Località / Dettaglio località, utile per uniformare i nomi delle sotto-locazioni (es. FA_01, FA_02...).</p>
+      <div class="form-row">
+        <div>
+          <label>Elemento</label>
+          <select id="dElemento">
+            <option value="EDIFICIO">EDIFICIO</option>
+            <option value="POD">POD</option>
+            <option value="QUADRO">QUADRO</option>
+            <option value="PDR">PDR</option>
+            <option value="CT">CT</option>
+          </select>
+        </div>
+        <div>
+          <label>Località</label>
+          <input id="dLocalita" type="text" placeholder="es. FA_01">
+        </div>
+        <div>
+          <label>Dettaglio località</label>
+          <input id="dDettaglio" type="text" placeholder="es. NON APPLICABILE / PT">
+        </div>
+      </div>
+      <button type="button" id="addDettaglioBtn">+ Aggiungi al riferimento</button>
+      <div class="table-wrap" style="max-height:200px; margin-top:10px;">
+        <table id="dettaglioTable">
+          <thead><tr><th>Elemento</th><th>Località</th><th>Dettaglio località</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h2 style="margin-top:24px;">Riepilogo stazione</h2>
+      <div id="summaryBox" style="font-size:13px; color:var(--muted);"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h2>Elementi raccolti — <span id="activeStazioneLabel">nessuna stazione selezionata</span></h2>
+    <div class="table-wrap">
+      <table id="dataTable">
+        <thead>
+          <tr>
+            <th>Elemento</th><th>Denominazione elemento</th><th>Coordinate</th>
+            <th>Località</th><th>Piano</th><th>Stanza piano</th><th>Note</th><th>Azioni</th>
+          </tr>
+        </thead>
+        <tbody id="dataTableBody"></tbody>
+      </table>
+    </div>
+    <div id="emptyMsg" class="empty-msg" style="display:none;">Nessun elemento inserito per questa stazione.</div>
+  </div>
+
+  <p class="footer-note">Dati salvati automaticamente nel browser (localStorage). Usa "Esporta Excel" per generare un file .xlsx con un foglio per ogni stazione, nello stesso formato del template originale.</p>
+</div>
+
+<script>
+const STORAGE_KEY = 'geoloc_stazioni_data_v1';
+const DETTAGLIO_KEY = 'geoloc_dettaglio_ref_v1';
+
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+let dettaglioRef = JSON.parse(localStorage.getItem(DETTAGLIO_KEY) || '[]');
+let activeStazione = Object.keys(state)[0] || null;
+let editingIndex = null;
+
+const map = L.map('map').setView([41.9028, 12.4964], 6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+let marker = null;
+
+map.on('click', function(e){
+  setCoordFromLatLng(e.latlng.lat, e.latlng.lng);
+});
+
+function setCoordFromLatLng(lat, lng){
+  const latF = lat.toFixed(6), lngF = lng.toFixed(6);
+  document.getElementById('fCoordinate').value = latF + ', ' + lngF;
+  document.getElementById('coordDisplay').textContent = 'Coordinate selezionate: ' + latF + ', ' + lngF;
+  if(marker) map.removeLayer(marker);
+  marker = L.marker([lat, lng]).addTo(map);
+}
+
+document.getElementById('fCoordinate').addEventListener('change', function(){
+  const parts = this.value.split(',').map(s => parseFloat(s.trim()));
+  if(parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])){
+    map.setView([parts[0], parts[1]], 15);
+    if(marker) map.removeLayer(marker);
+    marker = L.marker([parts[0], parts[1]]).addTo(map);
+  }
+});
+
+function saveState(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+function saveDettaglio(){
+  localStorage.setItem(DETTAGLIO_KEY, JSON.stringify(dettaglioRef));
+}
+
+function renderStazioniList(){
+  const container = document.getElementById('stazioniList');
+  container.innerHTML = '';
+  Object.keys(state).forEach(name => {
+    const chip = document.createElement('div');
+    chip.className = 'stazione-chip' + (name === activeStazione ? ' active' : '');
+    chip.innerHTML = `<span>${name}</span><span class="count">${state[name].length}</span> <span style="cursor:pointer;opacity:.7" title="Elimina stazione">✕</span>`;
+    chip.querySelector('span:first-child').onclick = () => { activeStazione = name; renderAll(); };
+    chip.querySelector('.count').onclick = () => { activeStazione = name; renderAll(); };
+    chip.querySelector('span[title]').onclick = (e) => {
+      e.stopPropagation();
+      if(confirm('Eliminare la stazione "' + name + '" e tutti i suoi dati?')){
+        delete state[name];
+        if(activeStazione === name) activeStazione = Object.keys(state)[0] || null;
+        saveState();
+        renderAll();
+      }
+    };
+    container.appendChild(chip);
+  });
+  if(Object.keys(state).length === 0){
+    container.innerHTML = '<span class="empty-msg">Nessuna stazione creata. Aggiungine una dal campo sopra.</span>';
+  }
+}
+
+function renderTable(){
+  const tbody = document.getElementById('dataTableBody');
+  tbody.innerHTML = '';
+  document.getElementById('activeStazioneLabel').textContent = activeStazione || 'nessuna stazione selezionata';
+  const rows = activeStazione ? (state[activeStazione] || []) : [];
+  document.getElementById('emptyMsg').style.display = rows.length === 0 ? 'block' : 'none';
+  rows.forEach((row, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="badge ${row.elemento}">${row.elemento}</span></td>
+      <td>${row.denominazione || ''}</td>
+      <td>${row.coordinate || ''}</td>
+      <td>${row.localita || ''}</td>
+      <td>${row.piano || ''}</td>
+      <td>${row.stanza || ''}</td>
+      <td>${row.note || ''}</td>
+      <td class="actions-cell">
+        <button class="secondary" onclick="editRow(${idx})">Modifica</button>
+        <button class="danger" onclick="deleteRow(${idx})">Elimina</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const summary = document.getElementById('summaryBox');
+  if(activeStazione && rows.length){
+    const counts = {};
+    rows.forEach(r => counts[r.elemento] = (counts[r.elemento]||0)+1);
+    summary.innerHTML = Object.entries(counts).map(([k,v]) => `<div>${k}: <strong>${v}</strong></div>`).join('');
+  } else {
+    summary.innerHTML = 'Nessun dato disponibile.';
+  }
+}
+
+function renderDettaglioTable(){
+  const tbody = document.querySelector('#dettaglioTable tbody');
+  tbody.innerHTML = '';
+  dettaglioRef.forEach((row, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${row.elemento}</td><td>${row.localita}</td><td>${row.dettaglio}</td>
+      <td><button class="danger" style="padding:2px 6px;font-size:11px" onclick="deleteDettaglio(${idx})">✕</button></td>`;
+    tbody.appendChild(tr);
+  });
+  const localitaSet = new Set(dettaglioRef.map(r => r.localita).filter(Boolean));
+  const datalist = document.getElementById('localitaOptions');
+  datalist.innerHTML = '<option value="ESTERNO"></option><option value="FV"></option>';
+  localitaSet.forEach(l => {
+    const opt = document.createElement('option');
+    opt.value = l;
+    datalist.appendChild(opt);
+  });
+}
+
+function deleteDettaglio(idx){
+  dettaglioRef.splice(idx,1);
+  saveDettaglio();
+  renderDettaglioTable();
+}
+
+function renderAll(){
+  renderStazioniList();
+  renderTable();
+  renderDettaglioTable();
+}
+
+document.getElementById('addStazioneBtn').onclick = () => {
+  const name = document.getElementById('newStazioneName').value.trim().toUpperCase();
+  if(!name){ alert('Inserisci un nome per la stazione.'); return; }
+  if(!state[name]) state[name] = [];
+  activeStazione = name;
+  document.getElementById('newStazioneName').value = '';
+  saveState();
+  renderAll();
+};
+
+document.getElementById('elementoForm').addEventListener('submit', function(e){
+  e.preventDefault();
+  if(!activeStazione){ alert('Seleziona o crea prima una stazione.'); return; }
+  const row = {
+    elemento: document.getElementById('fElemento').value,
+    denominazione: document.getElementById('fDenominazione').value.trim(),
+    coordinate: document.getElementById('fCoordinate').value.trim(),
+    localita: document.getElementById('fLocalita').value.trim(),
+    piano: document.getElementById('fPiano').value,
+    stanza: document.getElementById('fStanza').value.trim(),
+    note: document.getElementById('fNote').value.trim()
+  };
+  if(!row.elemento || !row.denominazione || !row.localita){
+    alert('Compila almeno Elemento, Denominazione e Località.');
+    return;
+  }
+  if(editingIndex !== null){
+    state[activeStazione][editingIndex] = row;
+    editingIndex = null;
+    document.getElementById('submitBtn').textContent = 'Aggiungi elemento';
+  } else {
+    state[activeStazione].push(row);
+  }
+  saveState();
+  this.reset();
+  document.getElementById('coordDisplay').textContent = 'Clicca sulla mappa per impostare le coordinate, oppure inseriscile manualmente sopra.';
+  if(marker){ map.removeLayer(marker); marker = null; }
+  renderAll();
+});
+
+document.getElementById('resetFormBtn').onclick = () => {
+  document.getElementById('elementoForm').reset();
+  editingIndex = null;
+  document.getElementById('submitBtn').textContent = 'Aggiungi elemento';
+};
+
+function editRow(idx){
+  const row = state[activeStazione][idx];
+  document.getElementById('fElemento').value = row.elemento;
+  document.getElementById('fDenominazione').value = row.denominazione;
+  document.getElementById('fCoordinate').value = row.coordinate;
+  document.getElementById('fLocalita').value = row.localita;
+  document.getElementById('fPiano').value = row.piano;
+  document.getElementById('fStanza').value = row.stanza;
+  document.getElementById('fNote').value = row.note;
+  editingIndex = idx;
+  document.getElementById('submitBtn').textContent = 'Salva modifiche';
+  const parts = (row.coordinate||'').split(',').map(s => parseFloat(s.trim()));
+  if(parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])){
+    setCoordFromLatLng(parts[0], parts[1]);
+    map.setView([parts[0], parts[1]], 16);
+  }
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function deleteRow(idx){
+  if(confirm('Eliminare questo elemento?')){
+    state[activeStazione].splice(idx,1);
+    saveState();
+    renderAll();
+  }
+}
+
+document.getElementById('addDettaglioBtn').onclick = () => {
+  const elemento = document.getElementById('dElemento').value;
+  const localita = document.getElementById('dLocalita').value.trim();
+  const dettaglio = document.getElementById('dDettaglio').value.trim();
+  if(!localita){ alert('Inserisci una Località.'); return; }
+  dettaglioRef.push({elemento, localita, dettaglio});
+  saveDettaglio();
+  document.getElementById('dLocalita').value = '';
+  document.getElementById('dDettaglio').value = '';
+  renderDettaglioTable();
+};
+
+document.getElementById('clearAllBtn').onclick = () => {
+  if(confirm('Questa operazione elimina TUTTE le stazioni e i dati inseriti. Continuare?')){
+    state = {};
+    activeStazione = null;
+    saveState();
+    renderAll();
+  }
+};
+
+function getTimestamp(){
+  const d = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  return d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+}
+
+document.getElementById('exportBtn').onclick = () => {
+  if(Object.keys(state).length === 0){ alert('Nessun dato da esportare.'); return; }
+  const wb = XLSX.utils.book_new();
+  Object.entries(state).forEach(([stazione, rows]) => {
+    const header = ['ELEMENTO','DENOMINAZIONE ELEMENTO','COORDINATE','LOCALITÀ','PIANO','STANZA PIANO','NOTE'];
+    const data = [header, ...rows.map(r => [r.elemento, r.denominazione, r.coordinate, r.localita, r.piano, r.stanza, r.note])];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    const safeName = stazione.substring(0,31);
+    XLSX.utils.book_append_sheet(wb, ws, safeName);
+  });
+  if(dettaglioRef.length){
+    const header2 = ['ELEMENTO','LOCALITÀ','DETTAGLIO LOCALITÀ'];
+    const data2 = [header2, ...dettaglioRef.map(r => [r.elemento, r.localita, r.dettaglio])];
+    const ws2 = XLSX.utils.aoa_to_sheet(data2);
+    XLSX.utils.book_append_sheet(wb, ws2, 'RIFERIMENTO LOCALITA');
+  }
+  const filename = 'Dati-integrativi-geolocalizzazione_' + getTimestamp() + '.xlsx';
+  XLSX.writeFile(wb, filename);
+};
+
+document.getElementById('exportCsvBtn').onclick = () => {
+  if(!activeStazione || !state[activeStazione] || !state[activeStazione].length){
+    alert('Seleziona una stazione con dati da esportare.');
+    return;
+  }
+  const header = ['ELEMENTO','DENOMINAZIONE ELEMENTO','COORDINATE','LOCALITÀ','PIANO','STANZA PIANO','NOTE'];
+  const rows = state[activeStazione].map(r => [r.elemento, r.denominazione, r.coordinate, r.localita, r.piano, r.stanza, r.note]);
+  const csv = [header, ...rows].map(r => r.map(c => `"${(c||'').toString().replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = activeStazione + '_' + getTimestamp() + '.csv'; a.click();
+  URL.revokeObjectURL(url);
+};
+
+document.getElementById('importBtn').onclick = () => document.getElementById('importFile').click();
+document.getElementById('importFile').addEventListener('change', function(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt){
+    const wb = XLSX.read(evt.target.result, {type:'array'});
+    wb.SheetNames.forEach(sheetName => {
+      if(sheetName.toUpperCase().includes('RIFERIMENTO')) return;
+      const ws = wb.Sheets[sheetName];
+      const json = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+      if(json.length < 2) return;
+      const rows = [];
+      for(let i=1; i<json.length; i++){
+        const r = json[i];
+        if(!r[0] && !r[1]) continue;
+        rows.push({
+          elemento: r[0]||'', denominazione: r[1]||'', coordinate: r[2]||'',
+          localita: r[3]||'', piano: r[4]||'', stanza: r[5]||'', note: r[6]||''
+        });
+      }
+      if(rows.length){
+        state[sheetName] = rows;
+      }
+    });
+    activeStazione = Object.keys(state)[0] || null;
+    saveState();
+    renderAll();
+    alert('Importazione completata.');
+  };
+  reader.readAsArrayBuffer(file);
+  e.target.value = '';
+});
+
+renderAll();
+</script>
+</body>
+</html>
